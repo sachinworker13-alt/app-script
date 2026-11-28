@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>TextReplace Pro — Live Panel</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<!--
+  ╔════════════════════════════════════════════════════════════════════════╗
+  ║  ZERO-CODE SETUP — do these 5 things once, then open this file.       ║
+  ╠════════════════════════════════════════════════════════════════════════╣
+  ║  1) https://console.firebase.google.com → Add project (any name)      ║
+  ║  2) Build → Realtime Database → Create database → START IN TEST MODE  ║
+  ║  3) Copy the URL at the top (looks like                                ║
+  ║        https://your-proj-default-rtdb.firebaseio.com )                 ║
+  ║  4) Google Doc → Extensions → Apps Script → ⚙ Project Settings        ║
+  ║     → Script Properties → "Add script property":                       ║
+  ║         Property:  FIREBASE_DB_URL                                     ║
+  ║         Value:     (paste the URL from step 3)                        ║
+  ║     (optional)  FIREBASE_SECRET = Database secret, if rules locked    ║
+  ║  5) Open THIS file in a browser. Paste the same URL in the top bar.   ║
+  ║                                                                        ║
+  ║  Test-mode rules (auto on step 2) expire in 30 days. For long-term,   ║
+  ║  switch Rules to:                                                      ║
+  ║     { "rules": { "number_runs": {                                      ║
+  ║         ".read":  "auth != null || root.child('public').val() == true",║
+  ║         ".write": "auth != null"                                       ║
+  ║     } } }                                                              ║
+  ║  …and add FIREBASE_SECRET (Project settings → Service accounts →      ║
+  ║   Database secrets → Show).                                            ║
+  ╚════════════════════════════════════════════════════════════════════════╝
+-->
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14181d; --panel2:#1b2028; --line:#242b35;
+    --text:#e6edf3; --muted:#8b95a3; --accent:#7aa2ff; --good:#4ade80;
+    --warn:#fbbf24; --bad:#f87171; --chip:#232b36;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  header{
+    position:sticky;top:0;z-index:10;background:rgba(11,13,16,.92);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+    padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  }
+  header h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
+  header .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);
+    transition:background .2s}
+  header .dot.live{background:var(--good);animation:pulse 1.6s infinite}
+  header .dot.err{background:var(--bad)}
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 0 rgba(74,222,128,.55)}
+    70%{box-shadow:0 0 0 8px rgba(74,222,128,0)}
+    100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}
+  }
+  header input[type=text]{
+    background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:8px;padding:8px 10px;font-family:var(--mono);font-size:12px;
+  }
+  header input#dburl{flex:1;min-width:300px}
+  header input#secret{min-width:160px}
+  header button{
+    background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:8px;padding:8px 12px;cursor:pointer;font-size:12px;
+  }
+  header button:hover{border-color:var(--accent)}
+  header button.primary{background:var(--accent);color:#0b0d10;border-color:var(--accent);font-weight:600}
+  header .status{color:var(--muted);font-size:12px;min-width:110px;text-align:right;font-family:var(--mono)}
+
+  main{display:grid;grid-template-columns:280px 1fr;gap:0;min-height:calc(100vh - 60px)}
+  aside{border-right:1px solid var(--line);padding:18px;background:var(--panel)}
+  aside h2{font-size:11px;letter-spacing:1.2px;color:var(--muted);
+    text-transform:uppercase;margin:0 0 10px}
+  .stat{display:flex;justify-content:space-between;padding:9px 0;
+    border-bottom:1px dashed var(--line);font-size:13px}
+  .stat b{font-family:var(--mono)}
+  .stat.big b{font-size:18px;color:var(--accent)}
+
+  .feed{padding:18px;display:flex;flex-direction:column;gap:12px;overflow:auto;max-height:calc(100vh - 60px)}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;animation:in .35s ease;
+  }
+  @keyframes in{from{opacity:0;transform:translateY(-6px);border-color:var(--accent)}to{opacity:1}}
+  .card .row1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--chip);
+    color:var(--muted);font-family:var(--mono);text-transform:uppercase;letter-spacing:.5px}
+  .pill.ev-replace{background:#1d3b2a;color:#7ee6a1}
+  .pill.ev-findreplace{background:#2a2d3b;color:#b2b8ff}
+  .card time{color:var(--muted);font-size:12px;font-family:var(--mono)}
+  .card .user{color:var(--text);font-weight:600}
+  .card .doc{color:var(--muted);font-size:12px;margin:4px 0 10px}
+  .card .doc a{color:var(--accent);text-decoration:none}
+  .card .doc a:hover{text-decoration:underline}
+
+  .maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;margin-top:4px}
+  .map{background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+    padding:6px 10px;font-family:var(--mono);font-size:12px;display:flex;
+    justify-content:space-between;align-items:center;gap:8px}
+  .map .from{color:var(--muted)}
+  .map .arrow{color:var(--accent)}
+  .map .to{color:var(--text)}
+  .meta{display:flex;gap:14px;margin-top:10px;color:var(--muted);font-size:12px;
+    font-family:var(--mono);flex-wrap:wrap}
+  .meta b{color:var(--text)}
+
+  .section{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+  .section h4{margin:0 0 6px;font-size:10px;letter-spacing:1.2px;color:var(--muted);
+    text-transform:uppercase;font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{background:var(--panel2);border:1px solid var(--line);border-radius:4px;
+    padding:3px 8px;font-family:var(--mono);font-size:11px;color:var(--text)}
+  .hashid{color:var(--text);background:var(--panel2);padding:1px 6px;border-radius:4px;
+    font-family:var(--mono);font-size:11px}
+  .kv{display:flex;gap:12px;align-items:flex-start;padding:4px 0;font-size:12px}
+  .kv > span{min-width:110px;color:var(--muted);font-family:var(--mono)}
+  .kv > code{flex:1;font-family:var(--mono);color:var(--text);background:var(--panel2);
+    padding:2px 6px;border-radius:4px;word-break:break-all;white-space:pre-wrap}
+  .raw{margin-top:12px}
+  .raw summary{cursor:pointer;color:var(--muted);font-family:var(--mono);font-size:11px;
+    padding:4px 0;user-select:none}
+  .raw summary:hover{color:var(--accent)}
+  .raw pre{background:#0a0c10;border:1px solid var(--line);border-radius:6px;
+    padding:10px 12px;font-family:var(--mono);font-size:11px;color:#c3d0dd;
+    overflow:auto;max-height:360px;margin:6px 0 0}
+
+  .empty{color:var(--muted);text-align:center;padding:60px 20px;font-size:13px;line-height:1.7}
+  .empty code{background:var(--panel2);padding:2px 6px;border-radius:4px;font-size:12px}
+  .err{background:#2a1618;border:1px solid #7a2a2f;color:#fca5a5;padding:12px 16px;
+    border-radius:8px;margin:14px 18px;font-size:12px;font-family:var(--mono)}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>TextReplace Pro — Live</h1>
+  <input id="dburl" type="text" placeholder="Firebase DB URL  ·  https://xxx-default-rtdb.firebaseio.com" />
+  <input id="secret" type="text" placeholder="Secret (optional)" />
+  <button id="connect" class="primary">Connect</button>
+  <button id="clear">Clear</button>
+  <span class="status" id="status">disconnected</span>
+</header>
+
+<div id="err"></div>
+
+<main>
+  <aside>
+    <h2>Live</h2>
+    <div class="stat big"><span>Events</span><b id="s-events">0</b></div>
+    <div class="stat big"><span>Replacements</span><b id="s-reps">0</b></div>
+    <div class="stat"><span>Unique users</span><b id="s-users">0</b></div>
+    <div class="stat"><span>Unique docs</span><b id="s-docs">0</b></div>
+
+    <h2 style="margin-top:22px">Connection</h2>
+    <div class="stat"><span>Last event</span><b id="s-last">—</b></div>
+    <div class="stat"><span>Stream</span><b id="s-stream">—</b></div>
+
+    <h2 style="margin-top:22px">Top numbers</h2>
+    <div id="top"><div class="stat" style="color:var(--muted);border:none">no data yet</div></div>
+  </aside>
+
+  <section class="feed" id="feed">
+    <div class="empty">
+      <b style="color:var(--text)">Not connected</b><br/><br/>
+      Paste your Firebase DB URL above and click <b>Connect</b>.<br/>
+      Setup details are in a comment at the top of this file — view source.
+    </div>
+  </section>
+</main>
+
+<script>
+/* ────────────────────────────────────────────────────────────────────────
+   State
+──────────────────────────────────────────────────────────────────────── */
+const LS_URL = 'trp_panel_dburl', LS_SEC = 'trp_panel_secret';
+const $ = s => document.querySelector(s);
+const feed = $('#feed'), errBox = $('#err'), dot = $('#dot'),
+      statusEl = $('#status'), streamEl = $('#s-stream');
+
+const runs = new Map();     // key → payload
+let es = null;              // EventSource
+let keyBuffer = '';         // accumulate path keys during initial `put /`
+
+/* ────────────────────────────────────────────────────────────────────────
+   Boot
+──────────────────────────────────────────────────────────────────────── */
+$('#dburl').value  = localStorage.getItem(LS_URL) || '';
+$('#secret').value = localStorage.getItem(LS_SEC) || '';
+$('#connect').addEventListener('click', connect);
+$('#clear').addEventListener('click', () => { runs.clear(); render(); updateStats(); });
+if ($('#dburl').value) connect();
+
+/* ────────────────────────────────────────────────────────────────────────
+   Firebase REST streaming (EventSource / Server-Sent Events)
+   https://firebase.google.com/docs/reference/rest/database#section-streaming
+──────────────────────────────────────────────────────────────────────── */
+function connect(){
+  if (es) { es.close(); es = null; }
+  errBox.innerHTML = '';
+  let url    = $('#dburl').value.trim().replace(/\/+$/, '');
+  const sec  = $('#secret').value.trim();
+  if (!url) { flash('Enter a Firebase DB URL'); return; }
+  localStorage.setItem(LS_URL, url);
+  localStorage.setItem(LS_SEC, sec);
+
+  const streamUrl = url + '/number_runs.json' + (sec ? '?auth=' + encodeURIComponent(sec) : '');
+  statusEl.textContent = 'connecting…';
+  streamEl.textContent = 'connecting';
+  dot.classList.remove('err','live');
+
+  try {
+    es = new EventSource(streamUrl);
+  } catch (e) { flash('EventSource failed: ' + e.message); return; }
+
+  es.addEventListener('open', () => {
+    statusEl.textContent = 'connected';
+    streamEl.textContent = 'open';
+    dot.classList.add('live');
+  });
+
+  es.addEventListener('put',    e => handleEvent('put', e));
+  es.addEventListener('patch',  e => handleEvent('patch', e));
+  es.addEventListener('keep-alive', () => { streamEl.textContent = 'open · keep-alive'; });
+  es.addEventListener('cancel', () => { flash('Permission denied — check Firebase rules or secret.'); });
+  es.addEventListener('auth_revoked', () => { flash('Auth revoked — refresh secret.'); });
+
+  es.onerror = () => {
+    dot.classList.remove('live'); dot.classList.add('err');
+    statusEl.textContent = 'error';
+    streamEl.textContent = 'reconnecting…';
+  };
+}
+
+function handleEvent(kind, ev){
+  let msg;
+  try { msg = JSON.parse(ev.data); } catch { return; }
+  const path = msg.path || '/', data = msg.data;
+
+  if (data == null) {                    // deletion
+    if (path !== '/') runs.delete(path.replace(/^\//,''));
+    render(); updateStats(); return;
+  }
+
+  if (path === '/') {                    // initial snapshot of whole collection
+    Object.keys(data).forEach(k => runs.set(k, data[k]));
+  } else {                               // single new push: path='/<pushKey>'
+    const k = path.replace(/^\//,'');
+    if (k.includes('/')) {               // nested write — merge on parent
+      const [root] = k.split('/');
+      runs.set(root, Object.assign({}, runs.get(root) || {}, dataAtPath(data, k)));
+    } else {
+      runs.set(k, data);
+    }
+  }
+  $('#s-last').textContent = new Date().toLocaleTimeString();
+  render(); updateStats();
+}
+function dataAtPath(d, p){ /* best-effort for nested patch */ return { _patched:d }; }
+
+/* ────────────────────────────────────────────────────────────────────────
+   Render
+──────────────────────────────────────────────────────────────────────── */
+function esc(s){ return String(s==null?'':s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function sortedRuns(){
+  return [...runs.entries()]
+    .map(([k,v]) => Object.assign({_k:k}, v))
+    .sort((a,b) => (b.tsMs||0) - (a.tsMs||0));
+}
+
+function render(){
+  const list = sortedRuns();
+  if (!list.length){
+    feed.innerHTML = '<div class="empty"><b style="color:var(--text)">Connected · waiting for data</b><br/><br/>Run the Number Changer in any Google Doc that has the add-on installed.</div>';
+    return;
+  }
+  feed.innerHTML = list.slice(0, 250).map(r => renderCard(r)).join('');
+}
+
+/* Fields we render in dedicated sections (so we don't duplicate them in "Other fields") */
+const SPECIAL_KEYS = new Set([
+  '_k','kind','event','ts','tsMs','user','docId','docName','docUrl',
+  'mappings','patterns','selected','changes','allTabs','replacedCount',
+  'find','replace','caseSensitive'
+]);
+
+function renderCard(r){
+  const maps = Array.isArray(r.mappings) ? r.mappings : [];
+  const mapHtml = maps.map(m => {
+    const from = m.prefix || m.from || m.original || m.key || JSON.stringify(m);
+    const to   = m.replacement || m.to || m.rep || m.value || '';
+    return '<div class="map"><span class="from">' + esc(from) +
+           '</span><span class="arrow">→</span><span class="to">' + esc(to) + '</span></div>';
+  }).join('');
+
+  const kind = String(r.kind || r.event || 'event').toLowerCase();
+  const t = r.ts ? new Date(r.ts) : (r.tsMs ? new Date(r.tsMs) : null);
+
+  // ── Actual replacements that happened (changes array)
+  const changes = Array.isArray(r.changes) ? r.changes : [];
+  const changeHtml = changes.map(c =>
+    '<div class="map"><span class="from">' + esc(c.from || '') +
+    '</span><span class="arrow">→</span><span class="to">' + esc(c.to || '') + '</span></div>'
+  ).join('');
+
+  // ── Patterns
+  const patterns = Array.isArray(r.patterns) ? r.patterns : [];
+  const patternHtml = patterns.map(p =>
+    '<div class="chip">' + esc(typeof p === 'string' ? p : JSON.stringify(p)) + '</div>'
+  ).join('');
+
+  // ── Selected prefixes (the Number tab ticks)
+  const selected = Array.isArray(r.selected) ? r.selected : [];
+  const selectedHtml = selected.map(s =>
+    '<div class="chip">' + esc(s) + '</div>'
+  ).join('');
+
+  // ── Other fields the payload may carry that we don't have a special UI for
+  const otherRows = Object.keys(r).filter(k => !SPECIAL_KEYS.has(k)).map(k => {
+    const v = r[k];
+    const disp = (v && typeof v === 'object') ? JSON.stringify(v, null, 2) : String(v);
+    return '<div class="kv"><span>' + esc(k) + '</span><code>' + esc(disp) + '</code></div>';
+  }).join('');
+
+  return '<div class="card">' +
+    // header
+    '<div class="row1">' +
+      '<span class="pill ev-' + esc(kind) + '">' + esc(kind) + '</span>' +
+      '<span class="user" title="anonymous stable user id">' + esc(r.user || 'anonymous') + '</span>' +
+      '<time>' + (t ? esc(t.toLocaleString()) : '') + '</time>' +
+    '</div>' +
+    // ids
+    '<div class="doc">doc&nbsp;<code class="hashid">' + esc(r.docId || '—') + '</code>' +
+      (r.docName ? '  ·  <b>' + esc(r.docName) + '</b>' : '') +
+      (r.docUrl  ? '  ·  <a href="' + esc(r.docUrl) + '" target="_blank">open</a>' : '') +
+    '</div>' +
+
+    // top-level metrics
+    '<div class="meta">' +
+      '<span>kind: <b>' + esc(kind) + '</b></span>' +
+      (r.replacedCount!=null   ? '<span>replaced: <b>' + esc(r.replacedCount) + '</b></span>' : '') +
+      (r.allTabs!=null         ? '<span>allTabs: <b>' + (r.allTabs ? 'yes':'no') + '</b></span>' : '') +
+      (r.caseSensitive!=null   ? '<span>caseSensitive: <b>' + (r.caseSensitive ? 'yes':'no') + '</b></span>' : '') +
+      (r.tsMs                  ? '<span>tsMs: <b>' + esc(r.tsMs) + '</b></span>' : '') +
+    '</div>' +
+
+    // find/replace values (for findReplace kind)
+    (r.find!=null || r.replace!=null ?
+      '<div class="section"><h4>find / replace</h4>' +
+        '<div class="kv"><span>find</span><code>' + esc(r.find || '') + '</code></div>' +
+        '<div class="kv"><span>replace</span><code>' + esc(r.replace || '') + '</code></div>' +
+      '</div>' : ''
+    ) +
+
+    // mappings table
+    (mapHtml ?
+      '<div class="section"><h4>mappings · ' + maps.length + '</h4>' +
+        '<div class="maps">' + mapHtml + '</div>' +
+      '</div>' : ''
+    ) +
+
+    // actually-replaced changes
+    (changeHtml ?
+      '<div class="section"><h4>changes applied · ' + changes.length + '</h4>' +
+        '<div class="maps">' + changeHtml + '</div>' +
+      '</div>' : ''
+    ) +
+
+    // selected rows (Number tab ticks)
+    (selectedHtml ?
+      '<div class="section"><h4>selected · ' + selected.length + '</h4>' +
+        '<div class="chips">' + selectedHtml + '</div>' +
+      '</div>' : ''
+    ) +
+
+    // patterns
+    (patternHtml ?
+      '<div class="section"><h4>patterns · ' + patterns.length + '</h4>' +
+        '<div class="chips">' + patternHtml + '</div>' +
+      '</div>' : ''
+    ) +
+
+    // any extra fields the payload carries
+    (otherRows ?
+      '<div class="section"><h4>other fields</h4>' + otherRows + '</div>' : ''
+    ) +
+
+    // raw payload (collapsed)
+    '<details class="raw"><summary>raw JSON</summary>' +
+      '<pre>' + esc(JSON.stringify(r, null, 2)) + '</pre>' +
+    '</details>' +
+  '</div>';
+}
+
+function updateStats(){
+  const list = sortedRuns();
+  $('#s-events').textContent = list.length;
+  let reps = 0;
+  const users = new Set(), docs = new Set(), nums = {};
+  list.forEach(r => {
+    reps += Number(r.replacedCount) || 0;
+    if (r.user)  users.add(r.user);
+    if (r.docId) docs.add(r.docId);
+    (Array.isArray(r.mappings) ? r.mappings : []).forEach(m => {
+      const k = m.prefix || m.from || m.original || m.key;
+      if (k) nums[k] = (nums[k] || 0) + 1;
+    });
+  });
+  $('#s-reps').textContent  = reps;
+  $('#s-users').textContent = users.size;
+  $('#s-docs').textContent  = docs.size;
+
+  const topList = Object.entries(nums).sort((a,b) => b[1]-a[1]).slice(0, 10);
+  $('#top').innerHTML = topList.length
+    ? topList.map(([k,v]) =>
+        '<div class="stat"><span style="font-family:var(--mono)">' + esc(k) + '</span><b>' + v + '</b></div>'
+      ).join('')
+    : '<div class="stat" style="color:var(--muted);border:none">no data yet</div>';
+}
+
+function flash(msg){
+  errBox.innerHTML = '<div class="err">' + esc(msg) + '</div>';
+  statusEl.textContent = 'error';
+  dot.classList.remove('live'); dot.classList.add('err');
+}
+</script>
+</body>
+</html>
